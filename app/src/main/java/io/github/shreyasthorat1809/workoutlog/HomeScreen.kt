@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -62,6 +63,10 @@ private fun format(day: LocalDate, pattern: String) = day.format(DateTimeFormatt
 /** "December 28", with the year when it isn't this one. */
 private fun dayName(day: LocalDate, today: LocalDate, weekday: Boolean = false) =
     format(day, (if (weekday) "EEEE, " else "") + "MMMM d" + if (day.year != today.year) ", yyyy" else "")
+
+/** A small screen, or large text on a normal one. */
+@Composable
+private fun isTight(): Boolean = LocalConfiguration.current.run { screenWidthDp / fontScale < 300 }
 
 @Composable
 fun HomeScreen(
@@ -172,7 +177,7 @@ private fun DayCard(
         val removing = picked.isEmpty() && logged.isNotEmpty()
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("Cancel", Modifier.weight(1f), main = false, onClick = onCancel)
-            PillButton(if (removing) "Remove workout" else "Save workout", Modifier.weight(2f), enabled = removing || picked.isNotEmpty(), onClick = onSave)
+            PillButton(if (removing) "Remove workout" else "Save workout", Modifier.weight(if (isTight()) 1.4f else 2f), enabled = removing || picked.isNotEmpty(), onClick = onSave)
         }
     } else {
         Text(
@@ -204,7 +209,7 @@ private fun MonthCard(
     Row(Modifier.padding(start = 4.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
-                format(month.atDay(1), "MMMM yyyy"), Modifier.semantics { heading() },
+                format(month.atDay(1), if (isTight()) "MMM yyyy" else "MMMM yyyy"), Modifier.semantics { heading() },
                 fontSize = 18.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             val days = log.inMonth(month, filter)

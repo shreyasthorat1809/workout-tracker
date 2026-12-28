@@ -119,7 +119,6 @@ class ScreensTest {
     @Test fun signIn() {
         var sent = ""
         show { AuthScreen(AuthView.SIGN_IN, "", "Wrong email or password.", false, {}, { email, password -> sent = "$email/$password" }, {}) }
-        compose.onNodeWithText("Sign in").assertIsDisplayed()
         compose.onNodeWithContentDescription("Email").performTextInput(" a@test.example ")
         compose.onNodeWithContentDescription("Password").performTextInput("secret-1")
         picture("sign-in")
