@@ -1,12 +1,16 @@
-name: Build debug APK
+name: Build the app
 
 on:
   push:
-    branches: [main]
+    branches: [main, native-app]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # to publish the finished app, and check results while it is being built
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -33,15 +37,39 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
 
-      - name: Make gradlew executable
-        run: chmod +x gradlew
+      - name: Get the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+          fi
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Test and build
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew testDebugUnitTest assembleRelease --continue 2>&1 | tee build.log
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v6
-        with:
-          name: app-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      # Temporary, while the native app is being built: leaves the log and pictures on a branch.
+      - name: Share check results
+        if: always() && github.ref == 'refs/heads/native-app'
+        run: |
+          mkdir out && cp build.log out/ || true
+          cp -r app/build/screens out/ || true
+          cp -r app/build/test-results/testDebugUnitTest out/tests || true
+          ls -l app/build/outputs/apk/release > out/apk.txt 2>&1 || true
+          cd out && git init -q -b ci-results && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "${{ github.sha }} ${{ job.status }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-results
+
+      - name: Publish the app
+        if: github.ref == 'refs/heads/main' && env.KEYSTORE_FILE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk workout-log.apk
+          gh release create "v1.${{ github.run_number }}" workout-log.apk --title "Workout log 1.${{ github.run_number }}" --generate-notes
