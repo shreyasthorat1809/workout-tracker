@@ -1,0 +1,5 @@
+# gradlew must keep LF endings or it won't run on the Linux build machine
+* text=auto
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
