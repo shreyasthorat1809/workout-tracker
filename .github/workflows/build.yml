@@ -2,11 +2,11 @@ name: Build the app
 
 on:
   push:
-    branches: [main, native-app]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write # to publish the finished app, and check results while it is being built
+  contents: write # to publish the finished app
 
 concurrency:
   group: build-${{ github.ref }}
@@ -57,37 +57,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          set -o pipefail
-          ./gradlew testDebugUnitTest assembleRelease --continue 2>&1 | tee build.log
-
-      - name: Let the virtual phone run at full speed
-        if: ${{ !cancelled() && github.ref == 'refs/heads/native-app' }}
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-
-      - name: Open the finished app on a virtual phone
-        if: ${{ !cancelled() && github.ref == 'refs/heads/native-app' }}
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          profile: pixel_6
-          disable-animations: true
-          script: bash .github/try-app.sh
-
-      # Temporary, while the native app is being built: leaves the log and pictures on a branch.
-      - name: Share check results
-        if: always() && github.ref == 'refs/heads/native-app'
-        run: |
-          mkdir out && cp build.log out/ || true
-          cp -r app/build/screens out/ || true
-          cp -r app/build/test-results/testDebugUnitTest out/tests || true
-          cp -r phone out/ || true
-          ls -l app/build/outputs/apk/release > out/apk.txt 2>&1 || true
-          cd out && git init -q -b ci-results && git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "${{ github.sha }} ${{ job.status }}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-results
+          ./gradlew testDebugUnitTest assembleRelease
 
       - name: Publish the app
         if: github.ref == 'refs/heads/main' && env.KEYSTORE_FILE != ''
