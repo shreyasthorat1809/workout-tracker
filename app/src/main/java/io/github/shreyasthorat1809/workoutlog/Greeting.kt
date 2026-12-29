@@ -21,8 +21,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -187,20 +191,57 @@ private val Dumbbell = buildList {
 
 private const val LIFT = 600f
 private const val LAND = 1400f
-private const val END = 2300f
+private const val END = 2150f
+
+private val STEP = 22.dp
 
 private fun part(time: Float, start: Float, length: Float) = ((time - start) / length).coerceIn(0f, 1f)
 
-/** Shown once when the app is opened: the dumbbell builds itself and does one rep while the greeting is typed. Tap to skip. */
+/** Where the dumbbell sits, and where both ripples start. */
+private fun DrawScope.middle() = Offset(size.width / 2, size.height / 2 - 56.dp.toPx())
+
+/** Goes through a grid of dots that covers the screen and lines up with the dumbbell. */
+private inline fun DrawScope.eachDot(use: (at: Offset, distance: Float) -> Unit) {
+    val centre = middle()
+    val step = STEP.toPx()
+    val across = ceil(size.width / 2 / step).toInt()
+    val down = ceil((size.height - centre.y) / step).toInt()
+    for (x in -across..across) for (y in -down..down) {
+        val at = Offset(centre.x + x * step, centre.y + y * step)
+        use(at, hypot(at.x - centre.x, at.y - centre.y))
+    }
+}
+
+/** The second ripple. Bright dots lead it, and behind them holes grow until they join up and only the app is left. */
+private fun DrawScope.openUp(progress: Float, ink: Color) {
+    val step = STEP.toPx()
+    val band = 6 * step
+    val corner = hypot(size.width / 2, size.height - middle().y) + step
+    val front = progress * progress * (corner + band) + progress * (1 - progress) * corner * .5f
+    // Everything well behind the front is open already.
+    if (front > band) drawCircle(Color.Black, front - band, middle(), blendMode = BlendMode.Clear)
+    eachDot { at, distance ->
+        val behind = front - distance
+        if (behind > 0 && behind < band + step) {
+            // At .75 of a step, neighbouring holes cover the corners between them.
+            drawCircle(Color.Black, (behind / band).coerceAtMost(1f) * .75f * step, at, blendMode = BlendMode.Clear)
+        } else if (behind > -3 * step && behind <= 0) {
+            val near = 1 + behind / (3 * step)
+            drawCircle(ink, 3.dp.toPx() * near, at, alpha = near)
+        }
+    }
+}
+
+/** Shown once when the app is opened: the dumbbell builds itself and does one rep while the greeting is typed, then a ripple opens the app. Tap to skip. */
 @Composable
 fun GreetingScreen(greeting: String, onDone: () -> Unit) {
     val palette = LocalPalette.current
     val time = remember { Animatable(0f) }
-    val fade = remember { Animatable(1f) }
+    val reveal = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         if (ValueAnimator.areAnimatorsEnabled()) {
             time.animateTo(END, tween(END.toInt(), easing = LinearEasing))
-            fade.animateTo(0f, tween(250))
+            reveal.animateTo(1f, tween(800, easing = LinearEasing))
         } else { // animations are turned off on this phone, so only show the words
             time.snapTo(END)
             delay(1200)
@@ -208,24 +249,27 @@ fun GreetingScreen(greeting: String, onDone: () -> Unit) {
         onDone()
     }
     Box(
-        Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }.background(palette.background)
+        Modifier.fillMaxSize()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen } // so the holes show the app, not black
+            .drawWithContent {
+                drawContent()
+                if (reveal.value > 0) openUp(reveal.value, palette.ink)
+            }
+            .background(palette.background)
             .clickable(interactionSource = null, indication = null, onClick = onDone)
             .clearAndSetSemantics { contentDescription = greeting },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val now = time.value
-            val centre = Offset(size.width / 2, size.height / 2 - 56.dp.toPx())
-            val step = 22.dp.toPx()
+            val centre = middle()
+            val step = STEP.toPx()
 
             // Setting the weight down sends a ring through a grid of faint dots.
             val ring = (now - LAND) * .75f * density
             if (ring > 0) {
-                val across = ceil(size.width / 2 / step).toInt()
-                val down = ceil(size.height / step).toInt()
-                for (x in -across..across) for (y in -down..down) {
-                    val at = Offset(centre.x + x * step, centre.y + y * step)
-                    val near = 1 - abs(hypot(at.x - centre.x, at.y - centre.y) - ring) / (3.5f * step)
+                eachDot { at, distance ->
+                    val near = 1 - abs(distance - ring) / (3.5f * step)
                     if (near > 0) drawCircle(palette.muted, 2.5.dp.toPx() * near, at, alpha = near * .7f * (1 - part(now, LAND, END - LAND)))
                 }
             }

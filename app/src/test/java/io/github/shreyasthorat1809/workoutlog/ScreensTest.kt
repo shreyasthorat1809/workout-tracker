@@ -184,7 +184,7 @@ class ScreensTest {
         compose.mainClock.advanceTimeBy(1000)
         picture("greeting")
         compose.onNodeWithContentDescription("Welcome back, Sam!").assertIsDisplayed()
-        compose.mainClock.advanceTimeBy(2000)
+        compose.mainClock.advanceTimeBy(2300)
         assertEquals("leaves by itself", false, shown)
     }
 
