@@ -169,12 +169,17 @@ class ScreensTest {
 
     @Test fun update() {
         var step by mutableStateOf(UpdateStep.ASK)
-        show { Box(Modifier.padding(24.dp)) { UpdateCard("1.8", step, 42, { step = UpdateStep.DOWNLOADING }, { step = UpdateStep.HIDDEN }) } }
+        show { Box(Modifier.padding(24.dp)) { UpdateCard("1.8", step, 42, { step = UpdateStep.DOWNLOADING }, { step = UpdateStep.HIDDEN }, {}) } }
         picture("update")
         compose.onNodeWithText("Update").performClick()
         compose.onNodeWithText("Downloading 42%").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         assertEquals(UpdateStep.HIDDEN, step)
+        step = UpdateStep.INSTALLING // never a dead end: there is always a way to try again
+        picture("update-installing")
+        compose.onNodeWithText("Download in browser instead").assertIsDisplayed()
+        compose.onNodeWithText("Try again").performClick()
+        assertEquals(UpdateStep.DOWNLOADING, step)
     }
 
     @Test fun greeting() {

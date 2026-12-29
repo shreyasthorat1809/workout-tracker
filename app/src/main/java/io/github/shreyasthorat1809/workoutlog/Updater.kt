@@ -1,20 +1,20 @@
 package io.github.shreyasthorat1809.workoutlog
 
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInstaller
-import android.content.pm.PackageInstaller.SessionParams
+import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -22,7 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.core.content.IntentCompat
+import androidx.core.content.FileProvider
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -32,7 +33,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -72,14 +72,13 @@ class Updater(private val context: Context, private val scope: CoroutineScope) {
     private var checkedAt = 0L
     private var work: Job? = null
 
+    /** Downloads are only kept until they are installed. */
+    private val folder = File(context.cacheDir, "updates")
+
     init {
-        scope.launch {
-            results.collect { status ->
-                if (step == UpdateStep.INSTALLING) {
-                    step = if (status == PackageInstaller.STATUS_FAILURE_ABORTED) UpdateStep.HIDDEN else UpdateStep.FAILED
-                }
-            }
-        }
+        // Versions 1.10 to 1.15 installed in a way that could stall, and may have left one half done.
+        val installer = context.packageManager.packageInstaller
+        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
     }
 
     fun shown() {
@@ -97,7 +96,9 @@ class Updater(private val context: Context, private val scope: CoroutineScope) {
             return // offline: the next time the app is opened will do
         }
         checkedAt = now
-        release = latest?.takeIf { it.code > installedCode() } ?: return
+        release = latest?.takeIf { it.code > installedCode() }
+        if (release == null) withContext(Dispatchers.IO) { folder.deleteRecursively() }
+        if (latest == null || release == null) return
         if (step == UpdateStep.HIDDEN && shouldAsk(latest, prefs.getLong("postponed", 0), prefs.getLong("postponedAt", 0), now)) step = UpdateStep.ASK
     }
 
@@ -118,10 +119,10 @@ class Updater(private val context: Context, private val scope: CoroutineScope) {
         step = UpdateStep.DOWNLOADING
         work = scope.launch {
             try {
-                val session = withContext(Dispatchers.IO) { download(release) }
-                visible.first { it } // Android won't show its question over another app
+                val file = withContext(Dispatchers.IO) { download(release) }
+                visible.first { it } // Android won't open its installer over another app
                 step = UpdateStep.INSTALLING
-                withContext(Dispatchers.IO) { install(session) }
+                install(file)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) { // no connection, no space, or Android refused the file
@@ -130,49 +131,49 @@ class Updater(private val context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    /** Streams the new version straight into Android's installer and returns the installer's session. */
-    private suspend fun download(release: Release): Int {
+    /** Returns the finished file, straight away if it is already here from an earlier try. */
+    private suspend fun download(release: Release): File {
         val job = currentCoroutineContext()
-        val installer = context.packageManager.packageInstaller
-        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
-        val params = SessionParams(SessionParams.MODE_FULL_INSTALL)
-        params.setAppPackageName(context.packageName)
-        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(SessionParams.USER_ACTION_NOT_REQUIRED)
-        val id = installer.createSession(params)
-        try {
-            installer.openSession(id).use { session ->
-                open("$RELEASES/download/v${release.name}/workout-log.apk") { connection ->
-                    if (connection.responseCode != 200) throw IOException("Status ${connection.responseCode}")
-                    val size = connection.contentLengthLong
-                    var done = 0L
-                    session.openWrite("app", 0, size).use { output ->
-                        connection.inputStream.use { input ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                job.ensureActive()
-                                output.write(buffer, 0, count)
-                                done += count
-                                if (size > 0) percent = (done * 100 / size).toInt()
-                            }
-                        }
-                        session.fsync(output)
+        val file = File(folder, "workout-log-${release.name}.apk")
+        if (file.exists()) return file
+        folder.deleteRecursively()
+        folder.mkdirs()
+        val unfinished = File(folder, "unfinished")
+        open("$RELEASES/download/v${release.name}/workout-log.apk") { connection ->
+            if (connection.responseCode != 200) throw IOException("Status ${connection.responseCode}")
+            val size = connection.contentLengthLong
+            var done = 0L
+            connection.inputStream.use { input ->
+                unfinished.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        job.ensureActive()
+                        output.write(buffer, 0, count)
+                        done += count
+                        if (size > 0) percent = (done * 100 / size).toInt()
                     }
-                    if (size > 0 && done != size) throw IOException("Download stopped early")
                 }
             }
-        } catch (e: Exception) {
-            runCatching { installer.abandonSession(id) }
-            throw e
+            if (size > 0 && done != size) throw IOException("Download stopped early")
         }
-        return id
+        if (!unfinished.renameTo(file)) throw IOException("Couldn't keep the download")
+        return file
     }
 
-    private fun install(id: Int) {
-        val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0 // Android adds its answer to it
-        val answer = PendingIntent.getBroadcast(context, id, Intent(context, InstallReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or mutable)
-        context.packageManager.packageInstaller.openSession(id).use { it.commit(answer.intentSender) }
+    /** Opens the file in Android's own installer, just as tapping a download does. It handles every question and warning itself. */
+    private fun install(file: File) {
+        val shared = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW).setDataAndType(shared, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    /** The way around if updating from inside the app doesn't work on a phone. */
+    fun openPage() {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$RELEASES/latest")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     private inline fun <T> open(address: String, use: (HttpURLConnection) -> T): T {
@@ -185,46 +186,31 @@ class Updater(private val context: Context, private val scope: CoroutineScope) {
             connection.disconnect()
         }
     }
-
-    companion object {
-        val results = MutableSharedFlow<Int>(extraBufferCapacity = 4)
-    }
-}
-
-/** Hears from Android's installer. Not reachable by other apps. */
-class InstallReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
-                ?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        } else {
-            Updater.results.tryEmit(status)
-        }
-    }
 }
 
 @Composable
 fun UpdateDialog(updater: Updater) {
     val release = updater.release ?: return
     if (updater.step == UpdateStep.HIDDEN) return
-    Dialog(onDismissRequest = updater::later) { UpdateCard(release.name, updater.step, updater.percent, updater::start, updater::later) }
+    Dialog(onDismissRequest = updater::later) { UpdateCard(release.name, updater.step, updater.percent, updater::start, updater::later, updater::openPage) }
 }
 
 @Composable
-fun UpdateCard(version: String, step: UpdateStep, percent: Int, onUpdate: () -> Unit, onLater: () -> Unit) = Card {
+fun UpdateCard(version: String, step: UpdateStep, percent: Int, onUpdate: () -> Unit, onLater: () -> Unit, onPage: () -> Unit) = Card {
     val (title, text) = when (step) {
         UpdateStep.DOWNLOADING -> "Downloading $percent%" to "Keep the app open."
-        UpdateStep.INSTALLING -> "Installing" to "The app closes when it's done. Open it again to carry on."
+        UpdateStep.INSTALLING -> "Finish in Android's installer" to "Follow the steps on the screen. If you're still seeing this, the update didn't install."
         UpdateStep.FAILED -> "Update didn't finish" to "Check your connection and free space, then try again."
         else -> "Update available" to "Version $version is ready. Your workouts and sign-in stay as they are."
     }
     Text(title, Modifier.semantics { heading() }, fontSize = 20.sp, fontWeight = FontWeight.Medium)
     Text(text, Modifier.padding(top = 6.dp, bottom = 20.dp), color = LocalPalette.current.muted)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val asking = step == UpdateStep.ASK || step == UpdateStep.FAILED
         val quiet = when (step) { UpdateStep.DOWNLOADING -> "Cancel"; UpdateStep.INSTALLING -> "Close"; else -> "Later" }
         PillButton(quiet, Modifier.weight(1f), main = false, onClick = onLater)
-        if (asking) PillButton(if (step == UpdateStep.FAILED) "Try again" else "Update", Modifier.weight(1f), onClick = onUpdate)
+        if (step != UpdateStep.DOWNLOADING) PillButton(if (step == UpdateStep.ASK) "Update" else "Try again", Modifier.weight(1f), onClick = onUpdate)
+    }
+    if (step == UpdateStep.INSTALLING || step == UpdateStep.FAILED) {
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) { LinkButton("Download in browser instead", onPage) }
     }
 }
