@@ -31,7 +31,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) handleLink(intent)
+        if (savedInstanceState == null) {
+            handleLink(intent)
+            model.greet()
+        }
         setContent {
             val dark = model.dark ?: isSystemInDarkTheme()
             LaunchedEffect(dark) { // the status bar icons follow the app's theme, not the phone's
@@ -40,7 +43,8 @@ class MainActivity : ComponentActivity() {
             }
             WorkoutTheme(dark) {
                 App(model, dark, ::openInBrowser)
-                UpdateDialog(model.updater)
+                val greeting = model.greeting
+                if (greeting != null) GreetingScreen(greeting, model::greeted) else UpdateDialog(model.updater)
             }
         }
     }

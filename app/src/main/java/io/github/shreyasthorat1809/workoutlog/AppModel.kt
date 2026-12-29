@@ -15,6 +15,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.launch
 
 enum class AuthView { SIGN_IN, SIGN_UP, FORGOT, SENT }
@@ -47,6 +48,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf(false)
         private set
     var signOutProblem by mutableStateOf("")
+        private set
+
+    /** Set while the opening animation plays. */
+    var greeting: String? by mutableStateOf(null)
         private set
 
     private val network = app.getSystemService(ConnectivityManager::class.java)
@@ -82,6 +87,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** For people who are signed in and set up. Anyone else goes straight to the screen they need. */
+    fun greet() {
+        val mine = account.value
+        if (mine?.settings == null) return
+        val line = pickGreeting(LocalTime.now().hour, prefs.getString("greeting", null))
+        prefs.edit().putString("greeting", line).apply()
+        greeting = addressed(line, mine.name)
+    }
+
+    fun greeted() { greeting = null }
 
     fun chooseTheme(dark: Boolean) {
         this.dark = dark

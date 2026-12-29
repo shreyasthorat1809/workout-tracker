@@ -177,6 +177,27 @@ class ScreensTest {
         assertEquals(UpdateStep.HIDDEN, step)
     }
 
+    @Test fun greeting() {
+        var shown by mutableStateOf(true)
+        compose.mainClock.autoAdvance = false
+        show(dark = false) { if (shown) GreetingScreen("Welcome back, Sam!") { shown = false } }
+        compose.mainClock.advanceTimeBy(1000)
+        picture("greeting")
+        compose.onNodeWithContentDescription("Welcome back, Sam!").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(2000)
+        assertEquals("leaves by itself", false, shown)
+    }
+
+    @Test fun greetingSkips() {
+        var shown by mutableStateOf(true)
+        compose.mainClock.autoAdvance = false
+        show { if (shown) GreetingScreen("Welcome back, Sam!") { shown = false } }
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithContentDescription("Welcome back, Sam!").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals("a tap skips it", false, shown)
+    }
+
     @Test fun filterMenu() {
         show { Box(Modifier.background(LocalPalette.current.card).padding(top = 24.dp)) { FilterMenu(Part.entries.toSet(), Part.BACK) {} } }
         picture("filter")
