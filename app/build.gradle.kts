@@ -16,7 +16,8 @@ android {
         applicationId = "io.github.shreyasthorat1809.workoutlog"
         minSdk = 26
         targetSdk = 35
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
+        // The app compares this with the newest release to spot updates, so it must keep going up.
+        versionCode = (System.getenv("VERSION_CODE") ?: System.getenv("GITHUB_RUN_NUMBER"))?.toInt() ?: 1
         versionName = "1.$versionCode"
     }
 

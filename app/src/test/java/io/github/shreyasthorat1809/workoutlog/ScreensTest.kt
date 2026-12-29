@@ -161,10 +161,20 @@ class ScreensTest {
     @Test fun profile() {
         show {
             Box(Modifier.background(LocalPalette.current.card).padding(top = 24.dp)) {
-                ProfileMenu("Sam", "sam@test.example", Settings(), true, "", {}, {}, {}, {}, {})
+                ProfileMenu("Sam", "sam@test.example", Settings(), true, "", "1.7", {}, {}, {}, {}, {}, {})
             }
         }
         picture("profile")
+    }
+
+    @Test fun update() {
+        var step by mutableStateOf(UpdateStep.ASK)
+        show { Box(Modifier.padding(24.dp)) { UpdateCard("1.8", step, 42, { step = UpdateStep.DOWNLOADING }, { step = UpdateStep.HIDDEN }) } }
+        picture("update")
+        compose.onNodeWithText("Update").performClick()
+        compose.onNodeWithText("Downloading 42%").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(UpdateStep.HIDDEN, step)
     }
 
     @Test fun filterMenu() {

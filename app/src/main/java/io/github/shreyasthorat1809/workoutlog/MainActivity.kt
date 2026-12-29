@@ -38,7 +38,10 @@ class MainActivity : ComponentActivity() {
                 val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
                 enableEdgeToEdge(bars, bars)
             }
-            WorkoutTheme(dark) { App(model, dark, ::openInBrowser) }
+            WorkoutTheme(dark) {
+                App(model, dark, ::openInBrowser)
+                UpdateDialog(model.updater)
+            }
         }
     }
 
@@ -50,6 +53,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         model.resume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        model.pause()
     }
 
     private fun handleLink(intent: Intent) {
@@ -123,6 +131,8 @@ private fun Dashboard(model: AppModel, account: Account, settings: Settings, ema
         if (overlay == Overlay.FILTER) FilterMenu(settings.parts, filter) { chosenFilter = it; close() }
         else ProfileMenu(
             account.name, email, settings, dark, model.signOutProblem,
+            version = model.updater.version,
+            onUpdate = if (model.updater.release == null) null else ({ close(); model.updater.ask() }),
             onEditName = { overlay = Overlay.NAME },
             onTheme = model::chooseTheme,
             onSettings = model::saveSettings,

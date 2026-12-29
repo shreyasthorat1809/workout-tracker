@@ -347,6 +347,9 @@ fun ProfileMenu(
     settings: Settings,
     dark: Boolean,
     problem: String,
+    version: String,
+    /** Null when this is the newest version. */
+    onUpdate: (() -> Unit)?,
     onEditName: () -> Unit,
     onTheme: (Boolean) -> Unit,
     onSettings: (Settings) -> Unit,
@@ -370,6 +373,7 @@ fun ProfileMenu(
     MenuRow("Body parts", onEditParts) { LineIcon(Icons.NEXT, palette.muted) }
     MenuRow("Sign out", onSignOut) {}
     if (problem.isNotEmpty()) Text(problem, fontSize = 14.sp)
+    MenuRow("Version $version", onUpdate) { if (onUpdate != null) Text("Update available", color = palette.muted, fontSize = 14.sp) }
 }
 
 @Composable

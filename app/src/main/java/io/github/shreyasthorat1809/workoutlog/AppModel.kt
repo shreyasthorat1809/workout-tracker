@@ -25,6 +25,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private val repository = Repository(api, app.filesDir)
     val session = repository.session
     val account = repository.account
+    val updater = Updater(app, viewModelScope)
 
     var today: LocalDate by mutableStateOf(LocalDate.now())
         private set
@@ -62,7 +63,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun resume() {
         today = LocalDate.now()
         sync()
+        updater.shown()
     }
+
+    fun pause() = updater.hidden()
 
     fun sync() {
         viewModelScope.launch {
